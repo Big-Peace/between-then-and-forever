@@ -132,10 +132,7 @@ LETTER.forEach(t=>{const p=document.createElement('p');p.textContent=t;lbody.app
 env.onclick=()=>{env.classList.add('open');setTimeout(()=>{env.style.display='none';paper.classList.add('show');[...lbody.children].forEach((p,i)=>setTimeout(()=>p.classList.add('in'),600+i*1500));setTimeout(()=>{lsign.classList.add('in');go.classList.add('in');},600+LETTER.length*1500);},700);};
 go.onclick=()=>{lt.classList.add('gone');document.body.classList.remove('locked');scrollTo(0,0);setTimeout(()=>lt.remove(),1300);};
 
-// "View again" — reload the page to restart the whole experience
-document.getElementById('again').onclick = () => {
-  location.reload();
-};
+document.getElementById('again').onclick = () => { location.reload(); };
 
 const GAP = 11, N = MOMENTS.length, TOTAL = (N-1)*GAP + 14;
 const spacer = document.getElementById('spacer');
@@ -168,6 +165,10 @@ function heartTex(){
   return new THREE.CanvasTexture(c);
 }
 
+// --- responsive deck layout ---
+// On narrow screens: smaller horizontal offset, decks pushed further back, bigger vertical scale
+let isMobile = innerWidth < 700;
+
 const frames=[], videos=[];
 MOMENTS.forEach((m,i)=>{
   const side=i%2?1:-1, grp=new THREE.Group();
@@ -195,12 +196,28 @@ MOMENTS.forEach((m,i)=>{
   const border=new THREE.Mesh(new THREE.PlaneGeometry(W+.22,H+.22),new THREE.MeshBasicMaterial({color:0xcfe0ff}));border.position.z=-.01;
   const glow=new THREE.Mesh(new THREE.PlaneGeometry(W+1.4,H+1.4),new THREE.MeshBasicMaterial({color:0x2f6bff,transparent:true,opacity:.18,blending:THREE.AdditiveBlending,depthWrite:false}));glow.position.z=-.05;
   grp.add(glow,border,pic);
-  grp.position.set(side*2.9,Math.sin(i*1.7)*.5,-8-i*GAP);
-  grp.rotation.y=-side*.38;
+  // side offset shrinks on mobile so deck is closer to centre
+  const off = isMobile ? 0.9 : 2.9;
+  grp.position.set(side*off, Math.sin(i*1.7)*.5, -8-i*GAP);
+  grp.rotation.y = -side*(isMobile ? 0.12 : 0.38);
   scene.add(grp);
   frames.push({g:grp,i,z:grp.position.z,y:grp.position.y,m});
   if(vid)videos.push({vid,z:grp.position.z});
 });
+
+// re-layout decks when window is resized past the mobile breakpoint
+function relayoutDecks(){
+  const nowMobile = innerWidth < 700;
+  if (nowMobile === isMobile) return;
+  isMobile = nowMobile;
+  frames.forEach(f => {
+    const side = f.i % 2 ? 1 : -1;
+    const off = isMobile ? 0.9 : 2.9;
+    f.g.position.x = side * off;
+    f.g.rotation.y = -side * (isMobile ? 0.12 : 0.38);
+  });
+}
+addEventListener('resize', relayoutDecks);
 
 const dustN=700,dp=new Float32Array(dustN*3);
 for(let k=0;k<dustN;k++){dp[k*3]=(Math.random()-.5)*26;dp[k*3+1]=(Math.random()-.5)*14;dp[k*3+2]=6-Math.random()*(TOTAL+10);}
@@ -231,15 +248,18 @@ function tick(){
   cam.lookAt(mx*1.5,-my*.8,camZ-10);
   cam.rotation.z=Math.sin(t*.3)*.03+(target-prog)*1.5;
   
-  // Responsive deck sizing: scale down on narrow screens
-  const baseScale = Math.min(1, innerWidth / 700);
-  
+  // Responsive camera FOV & scale so decks fit fully on narrow screens
+  const mobile = innerWidth < 700;
+  const deckScale = mobile ? 0.68 : 1;       // smaller deck on phone
+  const nearBoost = mobile ? 1.35 : 1;       // pull camera slightly back so deck is fully in frame
+
   frames.forEach(f=>{
-    const d=camZ-f.z;
-    f.g.position.y=f.y+Math.sin(t*.9+f.i)*.14;
-    f.g.rotation.x=Math.sin(t*.6+f.i)*.03;
-    const s=d>14?0.01:Math.min(1,Math.max(.01,(14-d)/4));
-    f.g.scale.setScalar(s * baseScale * (d>-2&&d<9?1.06:1));
+    const d = (camZ * nearBoost) - f.z;      // effective distance for mobile
+    const realD = camZ - f.z;
+    f.g.position.y = f.y + Math.sin(t*.9+f.i)*.14;
+    f.g.rotation.x = Math.sin(t*.6+f.i)*.03;
+    const s = realD>14 ? 0.01 : Math.min(1, Math.max(.01, (14-realD)/4));
+    f.g.scale.setScalar(s * deckScale * (realD>-2 && realD<9 ? 1.06 : 1));
   });
   
   videos.forEach(v=>{const d=camZ-v.z;if(d>-3&&d<12){if(v.vid.paused)v.vid.play().catch(()=>{});}else if(!v.vid.paused)v.vid.pause();});
